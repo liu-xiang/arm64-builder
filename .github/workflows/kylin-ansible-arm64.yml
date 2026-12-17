@@ -1,0 +1,70 @@
+name: Build Kylin V10 SP3 2403 ARM64 Ansible Offline RPMs
+
+on:
+  workflow_dispatch:
+    inputs:
+      kylin_image:
+        description: "Kylin V10 SP3 2403 multi-arch image"
+        required: true
+        default: "macrosan/kylin:v10-sp3-2403"
+      pkg_name:
+        description: "RPM package name to download (e.g. ansible or ansible-core)"
+        required: true
+        default: "ansible"
+      release_tag:
+        description: "GitHub Release tag name"
+        required: true
+        default: "kylin-v10-sp3-2403-arm64-ansible"
+
+permissions:
+  contents: write
+
+jobs:
+  download-rpm:
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - name: Pull ARM64 Kylin V10 SP3 2403 image
+        run: |
+          docker pull --platform linux/arm64 "${{ inputs.kylin_image }}"
+          docker inspect --format '{{.Os}}/{{.Architecture}}' "${{ inputs.kylin_image }}"
+
+      - name: Download Ansible offline RPMs inside Kylin container
+        run: |
+          mkdir -p "${{ github.workspace }}/rpms"
+          docker run --rm --platform linux/arm64 \
+            -v "${{ github.workspace }}/rpms:/rpms" \
+            "${{ inputs.kylin_image }}" \
+            bash -lc '
+              set -e
+              cat /etc/.productinfo || true
+              dnf makecache || yum makecache
+              if dnf --version >/dev/null 2>&1; then
+                dnf install -y dnf-plugins-core || true
+                dnf download --resolve --archlist=aarch64,noarch --destdir=/rpms "${PKG_NAME}"
+              else
+                yum install -y yum-utils || true
+                yumdownloader --resolve --archlist=aarch64,noarch --destdir=/rpms "${PKG_NAME}"
+              fi
+              ls -lh /rpms
+            '
+        env:
+          PKG_NAME: ${{ inputs.pkg_name }}
+
+      - name: Package RPMs into tar.gz archive
+        run: |
+          ARCHIVE_NAME="kylin-v10-sp3-2403-arm64-${{ inputs.pkg_name }}-rpms.tar.gz"
+          tar -czvf "${{ github.workspace }}/${ARCHIVE_NAME}" -C "${{ github.workspace }}/rpms" .
+          sha256sum "${{ github.workspace }}/${ARCHIVE_NAME}" > "${{ github.workspace }}/${ARCHIVE_NAME}.sha256"
+          ls -lh "${{ github.workspace }}/${ARCHIVE_NAME}"*
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: ${{ inputs.release_tag }}
+          generate_release_notes: true
+          overwrite_files: true
+          files: |
+            ${{ github.workspace }}/*.tar.gz
+            ${{ github.workspace }}/*.sha256
