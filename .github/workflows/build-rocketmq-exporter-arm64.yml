@@ -1,4 +1,4 @@
-name: Build and Push ARM64 Image
+name: Build and Push Rocketmq-Exporter ARM64 Image
 
 on:
   workflow_dispatch:
