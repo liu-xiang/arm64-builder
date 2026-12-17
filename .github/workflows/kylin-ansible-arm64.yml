@@ -34,18 +34,18 @@ jobs:
           mkdir -p "${{ github.workspace }}/rpms"
           docker run --rm --platform linux/arm64 \
             -v "${{ github.workspace }}/rpms:/rpms" \
+            -e PKG_NAME="${{ inputs.pkg_name || 'ansible-core' }}" \
             "${{ inputs.kylin_image }}" \
             bash -lc '
-              set -e
-              cat /etc/.productinfo || true
-              dnf makecache || yum makecache
-              if dnf --version >/dev/null 2>&1; then
-                dnf install -y dnf-plugins-core || true
-                dnf download --resolve --archlist=aarch64,noarch --destdir=/rpms "${PKG_NAME}"
-              else
-                yum install -y yum-utils || true
-                yumdownloader --resolve --archlist=aarch64,noarch --destdir=/rpms "${PKG_NAME}"
+              set -euo pipefail
+              if [ -z "${PKG_NAME}" ]; then
+                echo "Error: PKG_NAME is empty" >&2
+                exit 1
               fi
+              cat /etc/.productinfo || true
+              dnf makecache
+              dnf install -y dnf-plugins-core
+              dnf download --resolve --archlist=aarch64,noarch --destdir=/rpms "${PKG_NAME}"
               ls -lh /rpms
             '
         env:
